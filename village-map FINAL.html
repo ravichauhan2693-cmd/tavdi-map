@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="gu">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#201C18" />
+<title>Gaam no Naksho — Village Map</title>
+
+<!-- Leaflet from cdnjs -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
+<style>
+  :root{
+    --ink:#201C18;
+    --ink-2:#2B2622;
+    --paper:#F6F2E9;
+    --muted:#9A938A;
+    --saffron:#E8810C;
+    --saffron-2:#C96A06;
+    --gps:#2E7DF6;
+    --warn:#E0533B;
+    --line:rgba(246,242,233,0.10);
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Gujarati", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; height:100%; }
+  body{ font-family:var(--font); background:#0d0c0b; -webkit-tap-highlight-color:transparent; }
+
+  #map{ position:fixed; inset:0; z-index:0; background:#1a1916; }
+
+  /* Push Leaflet's top-left zoom control below the title chip */
+  .leaflet-top.leaflet-left{ margin-top:54px; }
+  .leaflet-control-zoom a{ color:#2b2622 !important; }
+  .leaflet-control-attribution{ font-size:10px; background:rgba(255,255,255,.78); }
+
+  /* ---------- Title chip ---------- */
+  .chip{
+    position:fixed; top:12px; left:12px; z-index:600;
+    display:flex; align-items:center; gap:10px;
+    background:var(--ink); color:var(--paper);
+    padding:9px 14px 9px 11px; border-radius:12px;
+    box-shadow:0 4px 18px rgba(0,0,0,.30);
+    border:1px solid var(--line); max-width:62vw;
+  }
+  .chip-tick{
+    width:8px; height:8px; border-radius:50%; background:var(--saffron); flex:none;
+    box-shadow:0 0 0 3px rgba(232,129,12,.22);
+  }
+  .chip-name{ font-size:14.5px; font-weight:650; line-height:1.15; letter-spacing:.004em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chip-sub{ font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.10em; margin-top:2px; }
+
+  /* ---------- Control panel ---------- */
+  .panel{
+    position:fixed; top:12px; right:12px; z-index:650; width:250px;
+    background:var(--ink); color:var(--paper);
+    border-radius:14px; border:1px solid var(--line);
+    box-shadow:0 8px 30px rgba(0,0,0,.34); overflow:hidden;
+  }
+  .panel-head{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:11px 14px; cursor:pointer; user-select:none;
+  }
+  .ph-label{ font-size:10px; text-transform:uppercase; letter-spacing:.13em; color:var(--muted); font-weight:700; }
+  .icon-btn{ background:transparent; border:none; color:var(--muted); font-size:13px; cursor:pointer; padding:2px 6px; transition:transform .2s; line-height:1; }
+  .panel.collapsed .icon-btn{ transform:rotate(-90deg); }
+  .panel-body{ padding:2px 14px 15px; display:flex; flex-direction:column; gap:15px; }
+  .panel.collapsed .panel-body{ display:none; }
+
+  .row{ display:flex; flex-direction:column; gap:9px; }
+  .field-label{
+    font-size:11px; text-transform:uppercase; letter-spacing:.07em;
+    color:var(--muted); font-weight:600; display:flex; justify-content:space-between; align-items:center;
+  }
+  .val{ color:var(--saffron); font-weight:700; font-variant-numeric:tabular-nums; }
+
+  /* segmented base switch */
+  .seg{ display:flex; background:rgba(246,242,233,.09); border-radius:10px; padding:3px; gap:3px; }
+  .seg-btn{
+    flex:1; border:none; background:transparent; color:var(--muted);
+    font:inherit; font-size:12.5px; font-weight:600; padding:9px 10px;
+    border-radius:8px; cursor:pointer; transition:background .12s,color .12s;
+  }
+  .seg-btn.active{ background:var(--saffron); color:var(--ink); }
+
+  /* range */
+  .range{ -webkit-appearance:none; appearance:none; width:100%; height:4px; border-radius:99px; background:rgba(246,242,233,.18); outline:none; margin:4px 0; }
+  .range::-webkit-slider-thumb{ -webkit-appearance:none; width:18px; height:18px; border-radius:50%; background:var(--saffron); border:2px solid var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.5); cursor:pointer; }
+  .range::-moz-range-thumb{ width:18px; height:18px; border:2px solid var(--ink); border-radius:50%; background:var(--saffron); cursor:pointer; }
+
+  /* toggle switch */
+  .switch-row{ flex-direction:row; align-items:center; justify-content:space-between; gap:10px; }
+  .switch{ width:42px; height:24px; flex:none; border-radius:99px; background:rgba(246,242,233,.18); border:none; position:relative; cursor:pointer; padding:0; transition:background .15s; }
+  .switch .knob{ position:absolute; top:3px; left:3px; width:18px; height:18px; border-radius:50%; background:var(--paper); transition:transform .15s; }
+  .switch.on{ background:var(--saffron); }
+  .switch.on .knob{ transform:translateX(18px); background:var(--ink); }
+
+  /* action buttons */
+  .actions{ flex-direction:row; gap:9px; }
+  .btn{
+    flex:1; border:none; border-radius:10px; font:inherit; font-weight:600; font-size:13px;
+    padding:11px 12px; min-height:44px; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; gap:6px; transition:box-shadow .12s,background .12s,color .12s;
+  }
+  .btn-accent{ background:var(--saffron); color:var(--ink); }
+  .btn-accent:active{ background:var(--saffron-2); }
+  .btn-accent.following{ box-shadow:0 0 0 2px var(--saffron), 0 0 0 4px rgba(232,129,12,.30); }
+  .btn-ghost{ background:transparent; color:var(--paper); box-shadow:inset 0 0 0 1.5px rgba(246,242,233,.22); }
+  .btn-ghost:active{ background:rgba(246,242,233,.06); }
+  /* "recenter" look when GPS on but not following */
+  .btn.recenter{ background:transparent; color:var(--saffron); box-shadow:inset 0 0 0 1.5px var(--saffron); }
+
+  /* ---------- GPS coordinate readout (signature) ---------- */
+  .readout{
+    position:fixed; bottom:14px; left:14px; z-index:600;
+    display:none; background:var(--ink); border:1px solid var(--line);
+    border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,.32); overflow:hidden;
+  }
+  .readout.show{ display:flex; }
+  .ro-item{ display:flex; flex-direction:column; gap:3px; padding:9px 15px; border-right:1px solid var(--line); }
+  .ro-item:last-child{ border-right:none; }
+  .ro-k{ font-size:9px; letter-spacing:.15em; color:var(--muted); font-weight:700; }
+  .ro-v{ font-family:var(--mono); font-size:13px; color:var(--paper); font-weight:600; font-variant-numeric:tabular-nums; letter-spacing:.01em; }
+  .ro-v.acc-ok{ color:#7BD08A; }
+  .ro-v.acc-mid{ color:var(--saffron); }
+  .ro-v.acc-bad{ color:var(--warn); }
+
+  /* ---------- GPS marker ---------- */
+  .gps-dot-wrap{ position:relative; }
+  .gps-dot{ position:absolute; left:2px; top:2px; width:16px; height:16px; border-radius:50%; background:var(--gps); border:2.5px solid #fff; box-shadow:0 0 0 1px rgba(0,0,0,.25), 0 1px 4px rgba(0,0,0,.45); }
+  .gps-pulse{ position:absolute; left:2px; top:2px; width:16px; height:16px; border-radius:50%; background:var(--gps); opacity:.4; animation:pulse 1.8s ease-out infinite; }
+  @keyframes pulse{ 0%{transform:scale(1);opacity:.4} 70%{transform:scale(3.2);opacity:0} 100%{opacity:0} }
+  .acc-circle{ stroke:var(--gps); stroke-opacity:.55; fill:var(--gps); fill-opacity:.10; }
+
+  /* ---------- Toast ---------- */
+  .toast{
+    position:fixed; left:50%; bottom:92px; transform:translateX(-50%) translateY(18px);
+    background:var(--ink); color:var(--paper); padding:11px 16px; border-radius:11px;
+    font-size:13px; line-height:1.35; opacity:0; pointer-events:none; transition:.25s;
+    z-index:1000; box-shadow:0 6px 26px rgba(0,0,0,.45); max-width:82%; text-align:center;
+    border:1px solid var(--line);
+  }
+  .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+
+  @media (prefers-reduced-motion: reduce){
+    .gps-pulse{ animation:none; display:none; }
+    *{ transition:none !important; }
+  }
+
+  /* ---------- Mobile ---------- */
+  @media (max-width:640px){
+    .chip{ max-width:54vw; padding:8px 12px 8px 10px; }
+    .chip-name{ font-size:13.5px; }
+    .leaflet-control-scale{ display:none; }
+    .panel{
+      top:auto; bottom:0; right:0; left:0; width:auto;
+      border-radius:16px 16px 0 0; border-bottom:none;
+    }
+    .panel-body{ padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
+    .readout{
+      top:92px; bottom:auto; left:50%; right:auto; transform:translateX(-50%);
+    }
+  }
+</style>
+</head>
+<body>
+
+<!-- Background-removal filters (CORS-free, blend ki zarurat nahi) -->
+<svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+  <defs>
+    <!-- Kaalo background -> transparent, white lines rakho -->
+    <filter id="whiteLines" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+      <feComponentTransfer>
+        <feFuncR type="linear" slope="3" intercept="-0.6"/>
+        <feFuncG type="linear" slope="3" intercept="-0.6"/>
+        <feFuncB type="linear" slope="3" intercept="-0.6"/>
+      </feComponentTransfer>
+      <feColorMatrix type="luminanceToAlpha" result="m"/>
+      <feComponentTransfer in="m" result="hm">
+        <feFuncA type="linear" slope="6" intercept="-0.4"/>
+      </feComponentTransfer>
+      <feFlood flood-color="#ffffff" flood-opacity="1" result="w"/>
+      <feComposite in="w" in2="hm" operator="in"/>
+    </filter>
+    <!-- Safed/paper background -> transparent, dark lines rakho -->
+    <filter id="darkLines" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+      <feComponentTransfer>
+        <feFuncR type="linear" slope="3" intercept="-1"/>
+        <feFuncG type="linear" slope="3" intercept="-1"/>
+        <feFuncB type="linear" slope="3" intercept="-1"/>
+      </feComponentTransfer>
+      <feColorMatrix type="luminanceToAlpha" result="m"/>
+      <feComponentTransfer in="m" result="im">
+        <feFuncA type="linear" slope="-6" intercept="3"/>
+      </feComponentTransfer>
+      <feFlood flood-color="#161616" flood-opacity="1" result="b"/>
+      <feComposite in="b" in2="im" operator="in"/>
+    </filter>
+  </defs>
+</svg>
+
+<div id="map"></div>
+
+<!-- Title -->
+<div class="chip" id="titlechip">
+  <span class="chip-tick"></span>
+  <div>
+    <div class="chip-name" id="villageName">Gaam no Naksho</div>
+    <div class="chip-sub">Survey map · GPS field view</div>
+  </div>
+</div>
+
+<!-- Controls -->
+<div class="panel" id="panel">
+  <div class="panel-head" id="panelHead">
+    <span class="ph-label">Controls</span>
+    <button class="icon-btn" id="collapseBtn" aria-label="Panel toggle">&#9662;</button>
+  </div>
+  <div class="panel-body" id="panelBody">
+    <div class="row">
+      <div class="seg" role="group" aria-label="Base layer">
+        <button class="seg-btn active" id="segSat">Satellite</button>
+        <button class="seg-btn" id="segOsm">Street</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <label class="field-label" for="opacity">Naksha opacity <span class="val" id="opVal">90%</span></label>
+      <input class="range" id="opacity" type="range" min="0" max="100" value="90" />
+    </div>
+
+    <div class="row switch-row">
+      <span class="field-label" id="blendLabel" style="margin:0">Background hatao</span>
+      <button class="switch on" id="blend" role="switch" aria-checked="true" aria-label="Remove background"><span class="knob"></span></button>
+    </div>
+
+    <div class="row actions">
+      <button class="btn btn-accent" id="locateBtn">&#128205; Location</button>
+      <button class="btn btn-ghost" id="fitBtn">&#9974; Fit</button>
+    </div>
+  </div>
+</div>
+
+<!-- Live GPS readout -->
+<div class="readout" id="readout">
+  <div class="ro-item"><span class="ro-k">LAT</span><span class="ro-v" id="roLat">—</span></div>
+  <div class="ro-item"><span class="ro-k">LNG</span><span class="ro-v" id="roLng">—</span></div>
+  <div class="ro-item"><span class="ro-k">&#177; ACC</span><span class="ro-v" id="roAcc">—</span></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* =======================================================================
+   CONFIG  —  har naye village ke liye sirf yeh block badlo
+   ======================================================================= */
+const CONFIG = {
+  mapWarperId: "107865",            // MapWarper map id
+  villageName: "Tavdi Gram Panchayat", // khaali = MapWarper se auto title
+  bgMode: "black",                  // "black"=kaalo BG hatao (white lines) | "white"=safed BG hatao (dark lines) | "none"
+  autoLocate: true,                 // link kholte hi GPS auto chaalu (location prompt aayega)
+  locateZoom: 20,                   // GPS milne par itna zoom-in; pinch se 24 tak ja sakte ho
+  fallbackCenter: [20.9500, 72.9300], // Navsari (jab bounds na milein)
+  fallbackZoom: 13,
+  overlayMaxNativeZoom: 20,          // overlay high zoom par gayab ho to 19 kar do
+  defaultOpacity: 0.90
+};
+/* ======================================================================= */
+
+const overlayUrl = "https://mapwarper.net/maps/tile/" + CONFIG.mapWarperId + "/{z}/{x}/{y}.png";
+
+// --- Map ---
+const map = L.map("map", {
+  center: CONFIG.fallbackCenter,
+  zoom: CONFIG.fallbackZoom,
+  maxZoom: 24,
+  zoomControl: true,
+  attributionControl: true
+});
+L.control.scale({ metric:true, imperial:false, position:"bottomright" }).addTo(map);
+
+// --- Base layers ---
+const sat = L.tileLayer(
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  { maxNativeZoom:19, maxZoom:24, attribution:"Imagery &copy; Esri, Maxar, Earthstar Geographics" }
+);
+const osm = L.tileLayer(
+  "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+  { maxNativeZoom:19, maxZoom:24, attribution:"&copy; OpenStreetMap contributors" }
+);
+sat.addTo(map);
+
+// --- Cadastral overlay (own pane for blend + z-order) ---
+map.createPane("cadastral");
+map.getPane("cadastral").style.zIndex = 350;
+const cad = L.tileLayer(overlayUrl, {
+  pane: "cadastral",
+  maxNativeZoom: CONFIG.overlayMaxNativeZoom,
+  maxZoom: 24,
+  opacity: CONFIG.defaultOpacity,
+  attribution: "Survey map &copy; <a href='https://mapwarper.net/maps/" + CONFIG.mapWarperId + "' target='_blank' rel='noopener'>MapWarper</a>"
+});
+cad.addTo(map);
+setBlend(true);
+
+const FILTER_FOR = { black: "url(#whiteLines)", white: "url(#darkLines)", none: "none" };
+function setBlend(on){
+  const pane = map.getPane("cadastral");
+  const active = on && CONFIG.bgMode !== "none";
+  pane.style.mixBlendMode = "normal";
+  pane.style.filter = active ? (FILTER_FOR[CONFIG.bgMode] || "none") : "none";
+}
+
+// =======================================================================
+// Auto-fit to map bounds + auto title (runtime fetch from MapWarper)
+// =======================================================================
+let mapBounds = null;
+let gpsLocated = false;
+if (CONFIG.villageName) setTitle(CONFIG.villageName);
+fetchMeta();
+
+async function fetchMeta(){
+  const urls = [
+    "https://mapwarper.net/api/v1/maps/" + CONFIG.mapWarperId,
+    "https://mapwarper.net/maps/" + CONFIG.mapWarperId + ".json"
+  ];
+  for (const u of urls){
+    try{
+      const r = await fetch(u, { headers:{ "Accept":"application/json" } });
+      if (!r.ok) continue;
+      const j = await r.json();
+      const meta = extractMeta(j);
+      if (meta.title && !CONFIG.villageName) setTitle(meta.title);
+      if (meta.bounds){
+        mapBounds = meta.bounds;
+        if (!gpsLocated) map.fitBounds(meta.bounds, { padding:[24,24] });
+        return;
+      }
+    }catch(e){ /* CORS/network — try next */ }
+  }
+  // no bounds available
+  showToast("Auto-zoom na thayu. Niche map par pan/zoom karo.");
+}
+
+function extractMeta(j){
+  let a = (j && j.data && j.data.attributes) ? j.data.attributes : (j || {});
+  let title = a.title || null;
+  let bounds = null;
+  if (a.bbox){
+    const p = String(a.bbox).split(",").map(Number);
+    if (p.length === 4 && p.every(Number.isFinite)){
+      // bbox = minLon,minLat,maxLon,maxLat  ->  [[minLat,minLon],[maxLat,maxLon]]
+      bounds = [[p[1], p[0]], [p[3], p[2]]];
+    }
+  }
+  return { title, bounds };
+}
+
+function setTitle(t){ document.getElementById("villageName").textContent = t; document.title = t + " — Village Map"; }
+
+// =======================================================================
+// Controls wiring
+// =======================================================================
+const segSat = document.getElementById("segSat");
+const segOsm = document.getElementById("segOsm");
+segSat.onclick = () => setBase("sat");
+segOsm.onclick = () => setBase("osm");
+function setBase(which){
+  if (which === "sat"){ if(!map.hasLayer(sat)) map.addLayer(sat); if(map.hasLayer(osm)) map.removeLayer(osm); segSat.classList.add("active"); segOsm.classList.remove("active"); }
+  else { if(!map.hasLayer(osm)) map.addLayer(osm); if(map.hasLayer(sat)) map.removeLayer(sat); segOsm.classList.add("active"); segSat.classList.remove("active"); }
+}
+
+const opacity = document.getElementById("opacity");
+const opVal = document.getElementById("opVal");
+opacity.addEventListener("input", () => {
+  const v = +opacity.value;
+  cad.setOpacity(v/100);
+  opVal.textContent = v + "%";
+});
+
+const blendBtn = document.getElementById("blend");
+const blendLabel = document.getElementById("blendLabel");
+const BLEND_LABEL = { black: "Kaalo background hatao", white: "Safed background hatao", none: "Background hatao" };
+blendLabel.textContent = BLEND_LABEL[CONFIG.bgMode] || BLEND_LABEL.none;
+blendBtn.setAttribute("aria-label", blendLabel.textContent);
+let blendOn = true;
+blendBtn.onclick = () => {
+  blendOn = !blendOn;
+  setBlend(blendOn);
+  blendBtn.classList.toggle("on", blendOn);
+  blendBtn.setAttribute("aria-checked", String(blendOn));
+};
+
+const fitBtn = document.getElementById("fitBtn");
+fitBtn.onclick = () => {
+  if (mapBounds) map.fitBounds(mapBounds, { padding:[24,24] });
+  else { map.setView(CONFIG.fallbackCenter, CONFIG.fallbackZoom); showToast("Map bounds nathi mila."); }
+};
+
+// collapse panel
+const panel = document.getElementById("panel");
+document.getElementById("panelHead").addEventListener("click", () => panel.classList.toggle("collapsed"));
+
+// =======================================================================
+// GPS — two-stage (quick coarse fix, then high-accuracy watch)
+// =======================================================================
+const locateBtn = document.getElementById("locateBtn");
+const readout = document.getElementById("readout");
+const roLat = document.getElementById("roLat");
+const roLng = document.getElementById("roLng");
+const roAcc = document.getElementById("roAcc");
+
+let posMarker = null, accCircle = null, watchId = null, gpsOn = false, follow = false, gpsStarted = false;
+
+locateBtn.addEventListener("click", () => {
+  if (!("geolocation" in navigator)){ showToast("Is browser me GPS available nathi."); return; }
+  if (!gpsOn){ startGps(); }
+  else { // already tracking -> resume follow + recenter
+    follow = true;
+    if (posMarker) map.setView(posMarker.getLatLng(), Math.max(map.getZoom(), 18), { animate:true });
+    setLocateState();
+  }
+});
+
+function startGps(){
+  if (gpsStarted) return;
+  gpsStarted = true;
+  gpsOn = true; follow = true; setLocateState();
+  readout.classList.add("show");
+  // Stage 1: fast, low-accuracy (cached ok) — turant ek fix milta hai
+  navigator.geolocation.getCurrentPosition(
+    p => onPos(p, true),
+    () => {},
+    { enableHighAccuracy:false, maximumAge:60000, timeout:6000 }
+  );
+  // Stage 2: continuous high-accuracy tracking
+  watchId = navigator.geolocation.watchPosition(
+    p => onPos(p, false),
+    onGpsError,
+    { enableHighAccuracy:true, maximumAge:0, timeout:20000 }
+  );
+}
+
+function onPos(p, isCoarse){
+  const ll = [p.coords.latitude, p.coords.longitude];
+  const acc = p.coords.accuracy || 0;
+
+  if (!posMarker){
+    posMarker = L.marker(ll, {
+      icon: L.divIcon({ className:"gps-dot-wrap", html:'<div class="gps-pulse"></div><div class="gps-dot"></div>', iconSize:[20,20], iconAnchor:[10,10] }),
+      zIndexOffset: 1000, interactive:false
+    }).addTo(map);
+  } else posMarker.setLatLng(ll);
+
+  if (!accCircle){
+    accCircle = L.circle(ll, { radius: acc, className:"acc-circle", interactive:false }).addTo(map);
+  } else { accCircle.setLatLng(ll); accCircle.setRadius(acc); }
+
+  updateReadout(p.coords.latitude, p.coords.longitude, acc);
+  gpsLocated = true;
+
+  if (follow){
+    const z = isCoarse ? Math.max(map.getZoom(), 16) : Math.max(map.getZoom(), CONFIG.locateZoom);
+    map.setView(ll, z, { animate:true });
+  }
+}
+
+function updateReadout(lat, lng, acc){
+  roLat.textContent = lat.toFixed(6);
+  roLng.textContent = lng.toFixed(6);
+  roAcc.textContent = (acc < 1000 ? Math.round(acc) : (acc/1000).toFixed(1) + "k") + " m";
+  roAcc.className = "ro-v " + (acc <= 15 ? "acc-ok" : acc <= 60 ? "acc-mid" : "acc-bad");
+}
+
+function onGpsError(err){
+  if (err && err.code === 1) showToast("GPS permission do — phir Location dabao.");
+  else showToast("GPS signal nathi mali rahi. Khulli jagya par try karo.");
+}
+
+// user manually pans -> stop following (map fight na kare), GPS chaalu rahe
+map.on("dragstart", () => { if (gpsOn){ follow = false; setLocateState(); } });
+
+function setLocateState(){
+  locateBtn.classList.remove("following", "recenter");
+  if (!gpsOn){ locateBtn.innerHTML = "&#128205; Location"; return; }
+  if (follow){ locateBtn.classList.add("following"); locateBtn.innerHTML = "&#128205; Following"; }
+  else { locateBtn.classList.add("recenter"); locateBtn.innerHTML = "&#128205; Recenter"; }
+}
+
+// =======================================================================
+let toastTimer = null;
+function showToast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 3400);
+}
+
+// GPS init: HTTPS par sabke liye auto; iPhone (Safari) ke liye pehle tap par bhi start
+if (window.isSecureContext && ("geolocation" in navigator)){
+  if (CONFIG.autoLocate) startGps();
+  const kick = () => startGps();
+  document.addEventListener("pointerdown", kick, { once:true });
+  document.addEventListener("touchstart", kick, { once:true });
+} else {
+  setTimeout(() => showToast("Real-time GPS sirf HTTPS link (GitHub Pages) par chalega — local file ya preview me nahi."), 800);
+}
+</script>
+</body>
+</html>
