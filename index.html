@@ -304,12 +304,11 @@ const cad = L.tileLayer(overlayUrl, {
 cad.addTo(map);
 setBlend(true);
 
-const FILTER_FOR = { black: "url(#whiteLines)", white: "url(#darkLines)", none: "none" };
 function setBlend(on){
+  const modes = { black: "screen", white: "multiply", none: "normal" };
   const pane = map.getPane("cadastral");
-  const active = on && CONFIG.bgMode !== "none";
-  pane.style.mixBlendMode = "normal";
-  pane.style.filter = active ? (FILTER_FOR[CONFIG.bgMode] || "none") : "none";
+  pane.style.filter = "none";
+  pane.style.mixBlendMode = (on && CONFIG.bgMode !== "none") ? (modes[CONFIG.bgMode] || "normal") : "normal";
 }
 
 // =======================================================================
